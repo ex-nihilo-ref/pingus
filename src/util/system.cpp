@@ -473,8 +473,11 @@ System::find_userdir()
     }
   }
 #endif
-
+#ifdef PINGUS_UBUNTU_TOUCH
+  return (xdg::config().home() / "pingus.ex-nihilo/pingus-0.8/").string();
+#else
   return (xdg::config().home() / "pingus-0.8/").string();
+#endif
 #endif /* emscripten/android/no-xdgcpp */
 #endif
 }

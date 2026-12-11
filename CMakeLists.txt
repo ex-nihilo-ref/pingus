@@ -39,6 +39,31 @@ option(WERROR "Treat warnings as errors" OFF)
 option(BUILD_TESTS "Build test cases" OFF)
 option(BUILD_EXTRA "Build extra tools under extra/" OFF)
 
+option(PINGUS_UBUNTU_TOUCH "Build as an Ubuntu Touch click package (use with Clickable)" OFF)
+if(PINGUS_UBUNTU_TOUCH)
+  set(CLICK_DIR "${CMAKE_SOURCE_DIR}/click")
+  set(DATA_DIR  "${CMAKE_SOURCE_DIR}/data")
+  set(PINGUS_USE_GLES ON)
+
+  if(NOT DATA_PREFIX)
+    set(DATA_PREFIX "/opt/click.ubuntu.com/pingus.ex-nihilo/current/data/"
+        CACHE PATH "Runtime data directory")
+  endif()
+
+  set(CLICK_FRAMEWORK "ubuntu-touch-24.04-1.x")
+  if(DEFINED ENV{SDK_FRAMEWORK})
+    set(CLICK_FRAMEWORK "$ENV{SDK_FRAMEWORK}")
+  endif()
+
+  if(DEFINED ENV{ARCH})
+    set(CLICK_ARCH "$ENV{ARCH}")
+  else()
+    execute_process(COMMAND dpkg-architecture -qDEB_HOST_ARCH
+                    OUTPUT_VARIABLE CLICK_ARCH OUTPUT_STRIP_TRAILING_WHITESPACE)
+  endif()
+endif()
+
+
 set(WARNINGS_CXX_FLAGS "")
 if(WERROR)
   list(APPEND WARNINGS_CXX_FLAGS -Werror)
@@ -111,15 +136,45 @@ else()
   endif()
 endif()
 
-# SDL3 and SDL3_image ship CMake package configs. Cross builds (wasm,
-# R36S, Windows) point at prebuilt ones with -DSDL3_DIR=<prefix>/lib/cmake/SDL3
-# and -DSDL3_image_DIR=<prefix>/lib/cmake/SDL3_image; SDL3::SDL3 resolves to
-# the shared or the static library, whichever the prefix has.
-find_package(SDL3 3.2 REQUIRED CONFIG COMPONENTS SDL3)
-find_package(SDL3_image 3.2 REQUIRED CONFIG)
-message(STATUS "SDL3 ${SDL3_VERSION}: ${SDL3_DIR}")
-message(STATUS "SDL3_image ${SDL3_image_VERSION}: ${SDL3_image_DIR}")
-set(PINGUS_SDL_LIBS SDL3_image::SDL3_image SDL3::SDL3)
+if(PINGUS_UBUNTU_TOUCH)
+  include(FetchContent)
+
+  set(SDL_SHARED OFF CACHE BOOL "" FORCE)
+  set(SDL_STATIC ON  CACHE BOOL "" FORCE)
+  set(SDL_INSTALL OFF CACHE BOOL "" FORCE)       # keep SDL out of the click package
+  set(SDLIMAGE_INSTALL OFF CACHE BOOL "" FORCE)
+  set(SDL_WAYLAND ON)
+  # set(SDL_X11 OFF)
+
+  FetchContent_Declare(SDL3
+    GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
+    GIT_TAG        release-3.4.22
+    GIT_SHALLOW    TRUE
+    EXCLUDE_FROM_ALL)
+  FetchContent_MakeAvailable(SDL3)
+
+  set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+  set(SDLIMAGE_VENDORED OFF)
+
+  FetchContent_Declare(SDL3_image
+    GIT_REPOSITORY https://github.com/libsdl-org/SDL_image.git
+    GIT_TAG        release-3.4.10
+    GIT_SHALLOW    TRUE
+    EXCLUDE_FROM_ALL)
+  FetchContent_MakeAvailable(SDL3_image)
+
+  set(PINGUS_SDL_LIBS SDL3::SDL3-static SDL3_image::SDL3_image-static)
+else()
+  # SDL3 and SDL3_image ship CMake package configs. Cross builds (wasm,
+  # R36S, Windows) point at prebuilt ones with -DSDL3_DIR=<prefix>/lib/cmake/SDL3
+  # and -DSDL3_image_DIR=<prefix>/lib/cmake/SDL3_image; SDL3::SDL3 resolves to
+  # the shared or the static library, whichever the prefix has.
+  find_package(SDL3 3.2 REQUIRED CONFIG COMPONENTS SDL3)
+  find_package(SDL3_image 3.2 REQUIRED CONFIG)
+  message(STATUS "SDL3 ${SDL3_VERSION}: ${SDL3_DIR}")
+  message(STATUS "SDL3_image ${SDL3_image_VERSION}: ${SDL3_image_DIR}")
+  set(PINGUS_SDL_LIBS SDL3_image::SDL3_image SDL3::SDL3)
+endif()
 
 # Optional / platform-variable deps
 set(PINGUS_OPTIONAL_LIBS "")
@@ -276,6 +331,9 @@ target_compile_options(libpingus PRIVATE ${WARNINGS_CXX_FLAGS})
 target_compile_definitions(libpingus PUBLIC
   -DPROJECT_VERSION="${PROJECT_VERSION_FULL}"
   -DPROJECT_NAME="${PROJECT_NAME}")
+if(PINGUS_UBUNTU_TOUCH)
+  target_compile_definitions(libpingus PUBLIC PINGUS_UBUNTU_TOUCH=1)
+endif()
 if(DATA_PREFIX)
   set(_pingus_default_datadir "${DATA_PREFIX}")
 else()
@@ -410,23 +468,40 @@ if(BUILD_TESTS)
   endif()
 endif(BUILD_TESTS)
 
-# Binary + data under the normal FHS prefix. Datadir is baked into the
-# binary as PINGUS_DEFAULT_DATADIR (overridable with --datadir).
-install(TARGETS pingus
+if(PINGUS_UBUNTU_TOUCH)
+  configure_file("${CLICK_DIR}/manifest.json.in" 
+  "${CMAKE_CURRENT_BINARY_DIR}/manifest.json")
+
+  install(FILES "${CMAKE_CURRENT_BINARY_DIR}/manifest.json"
+  "${CLICK_DIR}/${PROJECT_NAME}.apparmor"
+  "${CLICK_DIR}/${PROJECT_NAME}.png"
+  "${CLICK_DIR}/${PROJECT_NAME}.desktop"
+  DESTINATION ${CMAKE_INSTALL_PREFIX})
+
+  install(TARGETS pingus RUNTIME DESTINATION ${CMAKE_INSTALL_PREFIX})
+  install(DIRECTORY ${DATA_DIR} DESTINATION ${CMAKE_INSTALL_PREFIX} 
+  PATTERN "*~" EXCLUDE
+  PATTERN "*Attention*" EXCLUDE)
+
+else()
+  # Binary + data under the normal FHS prefix. Datadir is baked into the
+  # binary as PINGUS_DEFAULT_DATADIR (overridable with --datadir).
+  install(TARGETS pingus
   RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
-install(DIRECTORY data/ DESTINATION ${CMAKE_INSTALL_DATADIR}/${PROJECT_NAME}
+  install(DIRECTORY data/ DESTINATION ${CMAKE_INSTALL_DATADIR}/${PROJECT_NAME}
   PATTERN "*~" EXCLUDE)
 
-install(FILES
+  install(FILES
   ${CMAKE_CURRENT_SOURCE_DIR}/doc/man/pingus.6
   DESTINATION ${CMAKE_INSTALL_MANDIR}/man6)
 
-install(FILES
+  install(FILES
   pingus.desktop
   DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 
-install(DIRECTORY data/icons/
+  install(DIRECTORY data/icons/
   DESTINATION ${CMAKE_INSTALL_DATADIR}/icons)
+endif()
 
 # EOF #

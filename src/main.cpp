@@ -21,6 +21,9 @@
 
 int main(int argc, char** argv)
 {
+#ifdef PINGUS_UBUNTU_TOUCH
+  SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "wayland,x11");
+#endif
   pingus::PingusMain app;
   return app.run(argc, argv);
 }

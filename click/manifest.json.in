@@ -1,0 +1,15 @@
+{
+    "name": "pingus.ex-nihilo",
+    "title": "Pingus",
+    "version": "0.8.0-dev",
+    "description": "Port of Pingus for Ubuntu Touch",
+    "hooks": {
+        "pingus": {
+            "apparmor": "pingus.apparmor",
+            "desktop": "pingus.desktop"
+        }
+    },
+    "architecture": "@CLICK_ARCH@",
+    "framework": "@CLICK_FRAMEWORK@",
+    "maintainer": "Philipp Rochlitz <philipp@rochlitz.info>"
+}
